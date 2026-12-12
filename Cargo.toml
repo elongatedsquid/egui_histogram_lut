@@ -11,7 +11,7 @@ resolver = "3"
 
 [dependencies]
 colorous = "1"
-egui = "0.37"
+egui = "0.38"
 
 [lints.clippy]
 all = "warn"
