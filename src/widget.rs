@@ -188,10 +188,11 @@ impl HistogramLutState {
         self.levels = self.auto_level_target();
     }
 
-    /// Reset `view_range` to encompass both `data_range` and `levels`.
+    /// Reset `view_range` to fit the active `levels`.
     pub fn auto_range(&mut self) {
-        let lo = self.data_range.0.min(self.levels.0);
-        let hi = self.data_range.1.max(self.levels.1).max(lo + 1e-9);
+        let lo = self.levels.0.min(self.levels.1);
+        let min_span = (lo.abs() * 1e-6).max(1e-9);
+        let hi = self.levels.0.max(self.levels.1).max(lo + min_span);
         self.view_range = (lo, hi);
     }
 
@@ -342,8 +343,7 @@ impl HistogramLutWidget {
         if self.show_gradient && grad_rect.width() > 0.0 && grad_rect.height() > 0.0 {
             self.draw_gradient_bar(ui, grad_rect, state, &xform);
             gradient_changed |= Self::gradient_context_menu(ui, base_id, grad_rect, state);
-            gradient_changed |=
-                self.interact_gradient_ticks(ui, base_id, tick_rect, state, &xform);
+            gradient_changed |= self.interact_gradient_ticks(ui, base_id, tick_rect, state, &xform);
             gradient_changed |= Self::show_tick_color_window(ui, base_id, grad_rect, state);
         }
 
@@ -428,14 +428,7 @@ impl HistogramLutWidget {
         }
     }
 
-    fn draw_axis(
-        &self,
-        ui: &Ui,
-        axis_rect: Rect,
-        vmin: f64,
-        vmax: f64,
-        xform: &PlotTransform,
-    ) {
+    fn draw_axis(&self, ui: &Ui, axis_rect: Rect, vmin: f64, vmax: f64, xform: &PlotTransform) {
         let painter = ui.painter_at(axis_rect.expand(6.0));
         let fg = ui.visuals().text_color();
         let line_color = ui.visuals().widgets.noninteractive.fg_stroke.color;
@@ -453,7 +446,10 @@ impl HistogramLutWidget {
                         continue;
                     }
                     painter.line_segment(
-                        [Pos2::new(axis_rect.right() - 4.0, y), Pos2::new(axis_rect.right(), y)],
+                        [
+                            Pos2::new(axis_rect.right() - 4.0, y),
+                            Pos2::new(axis_rect.right(), y),
+                        ],
                         Stroke::new(1.0, line_color),
                     );
                     painter.text(
@@ -476,7 +472,10 @@ impl HistogramLutWidget {
                         continue;
                     }
                     painter.line_segment(
-                        [Pos2::new(x, axis_rect.top()), Pos2::new(x, axis_rect.top() + 4.0)],
+                        [
+                            Pos2::new(x, axis_rect.top()),
+                            Pos2::new(x, axis_rect.top() + 4.0),
+                        ],
                         Stroke::new(1.0, line_color),
                     );
                     painter.text(
@@ -589,10 +588,11 @@ impl HistogramLutWidget {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll.abs() > 0.1 {
                 let factor = f64::from((-scroll * 0.0025).exp());
-                let anchor = ui.input(|i| i.pointer.hover_pos()).map_or(
-                    f64::midpoint(state.view_range.0, state.view_range.1),
-                    |p| xform.val_of_pos(p),
-                );
+                let anchor = ui
+                    .input(|i| i.pointer.hover_pos())
+                    .map_or(f64::midpoint(state.view_range.0, state.view_range.1), |p| {
+                        xform.val_of_pos(p)
+                    });
                 let lo = anchor - (anchor - state.view_range.0) * factor;
                 let hi = anchor + (state.view_range.1 - anchor) * factor;
                 if (hi - lo) > 1e-9 && (hi - lo) < 1e12 {
@@ -631,7 +631,11 @@ impl HistogramLutWidget {
         let hi_handle_rect = boundary_handle_rect(self.orientation, hist_rect, p_hi);
         let lo_handle_rect = boundary_handle_rect(self.orientation, hist_rect, p_lo);
 
-        let hi_resp = ui.interact(hi_handle_rect, base_id.with("level_hi"), Sense::click_and_drag());
+        let hi_resp = ui.interact(
+            hi_handle_rect,
+            base_id.with("level_hi"),
+            Sense::click_and_drag(),
+        );
         if hi_resp.dragged_by(egui::PointerButton::Primary)
             && let Some(ptr) = hi_resp.interact_pointer_pos()
         {
@@ -643,7 +647,11 @@ impl HistogramLutWidget {
             levels_changed = true;
         }
 
-        let lo_resp = ui.interact(lo_handle_rect, base_id.with("level_lo"), Sense::click_and_drag());
+        let lo_resp = ui.interact(
+            lo_handle_rect,
+            base_id.with("level_lo"),
+            Sense::click_and_drag(),
+        );
         if lo_resp.dragged_by(egui::PointerButton::Primary)
             && let Some(ptr) = lo_resp.interact_pointer_pos()
         {
@@ -669,19 +677,30 @@ impl HistogramLutWidget {
                 Color32::from_rgb(100, 175, 255)
             };
             let seg = match self.orientation {
-                Orientation::Vertical => {
-                    [Pos2::new(hist_rect.left(), coord), Pos2::new(hist_rect.right(), coord)]
-                }
-                Orientation::Horizontal => {
-                    [Pos2::new(coord, hist_rect.top()), Pos2::new(coord, hist_rect.bottom())]
-                }
+                Orientation::Vertical => [
+                    Pos2::new(hist_rect.left(), coord),
+                    Pos2::new(hist_rect.right(), coord),
+                ],
+                Orientation::Horizontal => [
+                    Pos2::new(coord, hist_rect.top()),
+                    Pos2::new(coord, hist_rect.bottom()),
+                ],
             };
             painter.line_segment(seg, Stroke::new(2.0, color));
         };
-        draw_bound(xform.pos_of(state.levels.1), hi_resp.hovered() || hi_resp.dragged());
-        draw_bound(xform.pos_of(state.levels.0), lo_resp.hovered() || lo_resp.dragged());
+        draw_bound(
+            xform.pos_of(state.levels.1),
+            hi_resp.hovered() || hi_resp.dragged(),
+        );
+        draw_bound(
+            xform.pos_of(state.levels.0),
+            lo_resp.hovered() || lo_resp.dragged(),
+        );
 
-        (levels_changed, hi_resp.drag_stopped() || lo_resp.drag_stopped())
+        (
+            levels_changed,
+            hi_resp.drag_stopped() || lo_resp.drag_stopped(),
+        )
     }
 
     fn draw_gradient_bar(
@@ -891,7 +910,11 @@ impl HistogramLutWidget {
                     Pos2::new(coord + 5.0, tick_rect.top() + 1.0),
                 ],
             };
-            tick_painter.add(Shape::convex_polygon(tri, tick.color, Stroke::new(1.0, border)));
+            tick_painter.add(Shape::convex_polygon(
+                tri,
+                tick.color,
+                Stroke::new(1.0, border),
+            ));
         }
         gradient_changed
     }
@@ -920,7 +943,8 @@ impl HistogramLutWidget {
                             gradient_changed = true;
                         }
                         ui.horizontal(|ui| {
-                            if state.gradient.ticks().len() > 2 && ui.button("Remove Tick").clicked()
+                            if state.gradient.ticks().len() > 2
+                                && ui.button("Remove Tick").clicked()
                             {
                                 state.gradient.remove_tick(edit_idx);
                                 state.selected_tick = None;
@@ -955,7 +979,9 @@ impl PlotTransform {
         #[expect(clippy::cast_possible_truncation)]
         let norm = ((val - self.vmin) / self.vspan) as f32;
         match self.orientation {
-            Orientation::Vertical => norm.mul_add(-self.plot_rect.height(), self.plot_rect.bottom()),
+            Orientation::Vertical => {
+                norm.mul_add(-self.plot_rect.height(), self.plot_rect.bottom())
+            }
             Orientation::Horizontal => norm.mul_add(self.plot_rect.width(), self.plot_rect.left()),
         }
     }
