@@ -13,6 +13,12 @@ resolver = "3"
 colorous = "1"
 egui = "0.38"
 
+[patch.crates-io]
+ecolor = { git = "https://github.com/elongatedsquid/egui.git", branch = "upgrade/egui-0.38.1" }
+emath = { git = "https://github.com/elongatedsquid/egui.git", branch = "upgrade/egui-0.38.1" }
+epaint = { git = "https://github.com/elongatedsquid/egui.git", branch = "upgrade/egui-0.38.1" }
+egui = { git = "https://github.com/elongatedsquid/egui.git", branch = "upgrade/egui-0.38.1" }
+
 [lints.clippy]
 all = "warn"
 pedantic = "warn"
